@@ -365,16 +365,7 @@ final class AppController {
     }
 
     private func showTranscription(_ status: TranscriptionCoordinator.Status) {
-        switch status {
-        case .idle:
-            menuBar.updateTranscription(nil)
-        case .transcribing(let name, let queued):
-            menuBar.updateTranscription(
-                queued > 0 ? "transcribing \(name) · \(queued) queued" : "transcribing \(name)"
-            )
-        case .failed(let name):
-            menuBar.updateTranscription("transcription failed · \(name)")
-        }
+        menuBar.updateTranscription(status)
     }
 
     private func tick() {

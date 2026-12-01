@@ -10,6 +10,11 @@ final class MenuBarController {
     private let transcriptionLabel: NSMenuItem
     private let toggleItem: NSMenuItem
     private let timerFont: NSFont
+    private var recording = false
+    private enum Activity: String { case idle, transcribing, failed }
+    private var activity = Activity.idle
+    private let outline = MenuBarController.featherOutlineImage()
+    private let filled = MenuBarController.featherFilledRedImage()
 
     var onToggle: (() -> Void)?
     var onOpenFolder: (() -> Void)?
@@ -68,8 +73,8 @@ final class MenuBarController {
         statusItem.menu = menu
 
         if let button = statusItem.button {
-            button.image = Self.featherOutlineImage()
             button.imagePosition = .imageLeft
+            updateIndicator()
         }
     }
 
@@ -91,21 +96,65 @@ final class MenuBarController {
     /// which shoves every status item to its left over by a pixel or two —
     /// a constant "bounce" for as long as a recording runs.
     func update(recording: Bool, elapsed: String?) {
+        if self.recording != recording {
+            self.recording = recording
+            updateIndicator()
+        }
         stateLabel.title = recording ? "● recording · \(elapsed ?? "0:00")" : "idle"
         toggleItem.title = recording ? "Stop recording" : "Start recording"
         if let button = statusItem.button {
             button.font = timerFont
             button.title = recording ? " \(elapsed ?? "0:00") " : ""
-            button.image = recording ? Self.featherFilledRedImage() : Self.featherOutlineImage()
         }
     }
 
     /// Show transcription progress/failure as a second status line in the
     /// menu; nil hides it. Independent of recording state — a new recording
     /// can run while the last one transcribes.
-    func updateTranscription(_ text: String?) {
+    func updateTranscription(_ status: TranscriptionCoordinator.Status) {
+        let next: Activity
+        let text: String?
+        switch status {
+        case .idle: next = .idle; text = nil
+        case .transcribing(let name, let queued):
+            next = .transcribing
+            text = queued > 0 ? "transcribing \(name) · \(queued) queued" : "transcribing \(name)"
+        case .failed(let name):
+            next = .failed
+            text = "transcription failed · \(name)"
+        }
         transcriptionLabel.title = text ?? ""
         transcriptionLabel.isHidden = text == nil
+        if next != activity {
+            activity = next
+            updateIndicator()
+        }
+    }
+
+    private func updateIndicator() {
+        guard let button = statusItem.button else { return }
+        button.setAccessibilityLabel("Quill, \(recording ? "recording" : "not recording"), transcription \(activity.rawValue)")
+        let feather = recording ? filled : outline
+        guard activity != .idle, let feather else { button.image = feather; return }
+        let failed = activity == .failed
+        let image = NSImage(size: NSSize(width: 29, height: 16), flipped: false) { _ in
+            feather.draw(in: NSRect(x: 0, y: 0, width: 16, height: 16))
+            NSColor.labelColor.set()
+            if failed {
+                let circle = NSBezierPath(ovalIn: NSRect(x: 18.75, y: 2.75, width: 10.5, height: 10.5))
+                circle.lineWidth = 1.5
+                circle.stroke()
+                NSBezierPath(roundedRect: NSRect(x: 23.25, y: 7, width: 1.5, height: 4.5), xRadius: 0.75, yRadius: 0.75).fill()
+                NSBezierPath(ovalIn: NSRect(x: 23.25, y: 4.75, width: 1.5, height: 1.5)).fill()
+            } else {
+                for (i, height) in [4.0, 10.0, 6.0].enumerated() {
+                    NSBezierPath(roundedRect: NSRect(x: CGFloat(19 + 3*i), y: 8-height/2, width: 2, height: height), xRadius: 1, yRadius: 1).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = !recording
+        button.image = image
     }
 
     // Inlined Lucide feather SVGs (outline while idle, filled red while
