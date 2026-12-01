@@ -130,3 +130,18 @@ This document records product direction, **not feature status**. Decisions
 and work are tracked in Beads: `quill-4jp` records the on-demand product goal;
 `quill-xdp` tracks the processing quality contract. Use `bd ready` and
 `bd show <id>` for current priorities and scope.
+## Single-recording source disposition
+
+`quill remove <session-id> --confirm` authorizes early removal of one completed,
+transcribed recording. `quill disposition <session-id>` looks up its receipt.
+Both accept `--out <root>` and emit JSON with `sessionID`, `reason`, `time`, and
+`outcome`. Exit 0 means `removed` or `already_removed`; `blocked`, `failed`,
+and `unknown` exit nonzero. A missing receipt is not evidence of removal.
+
+Place `.quill-hold` in a session before requesting removal to keep its source.
+Removal covers metadata-declared audio, generated transcripts, speakers, logs,
+and recognized Quill publication staging files. Other files stay in place.
+Keep the root's `.quill-dispositions` directory: it reserves IDs and supports
+retries after interruption. Upgrade the recording daemon and manual CLI together
+before use; older writers do not participate in locking or ID reservation.
+No expiry schedule is enabled.

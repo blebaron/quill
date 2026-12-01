@@ -37,7 +37,7 @@ enum RecordingsAgentsDoc {
         return Int(digits.trimmingCharacters(in: .whitespaces))
     }
 
-    private static let version = 6
+    private static let version = 7
     private static let versionPrefix = "<!-- quill:agents-doc-version:"
     private static let versionSuffix = "-->"
 
@@ -54,6 +54,11 @@ enum RecordingsAgentsDoc {
         understanding what was discussed, use these two files per session:
 
         ## `transcript.md` — read this first
+
+        Source disposition: `quill disposition <session-id>` returns a JSON receipt
+        without reading a transcript. Only after explicit authorization for that
+        recording, use `quill remove <session-id> --confirm`. Approval of notes
+        does not authorize removal. A missing source without a receipt is unknown.
 
         Human-readable, chronological. Each line is:
 

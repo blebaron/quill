@@ -6,6 +6,7 @@ import Foundation
 /// can share a mic, and Mac playback can bleed into it.
 final class RecordingSession {
     let dir: URL
+    private var captureLock: SessionLock?
     let startedAt = Date()
 
     private let mic = MicRecorder()
@@ -21,14 +22,18 @@ final class RecordingSession {
     /// Create the session folder under `root` (yyyy.MM.dd-HHmm, suffixed on
     /// collision) without starting capture yet.
     init(root: URL) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let allocation = try SessionLock(root, wait: true)
+        defer { withExtendedLifetime(allocation) {} }
         let base = Self.folderFormat.string(from: startedAt)
         var candidate = root.appendingPathComponent(base, isDirectory: true)
         var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
+        while try FileManager.default.fileExists(atPath: candidate.path) || SessionDisposition.reserved(candidate) {
             candidate = root.appendingPathComponent("\(base)-\(n)", isDirectory: true)
             n += 1
         }
-        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: false)
+        captureLock = try SessionLock(candidate)
         dir = candidate
     }
 
@@ -46,6 +51,7 @@ final class RecordingSession {
 
     /// Stop both tracks and write meta.json.
     func stop() {
+        defer { captureLock = nil }
         mic.stop()
         system.stop()
 

@@ -85,7 +85,7 @@ final class SpeakerLabelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         RecordingsAgentsDoc.ensureUpToDate(root: root)
         let guide = try String(contentsOf: root.appendingPathComponent("AGENTS.md"), encoding: .utf8)
-        XCTAssertTrue(guide.contains("quill:agents-doc-version: 6"))
+        XCTAssertTrue(guide.contains("quill:agents-doc-version: 7"))
         XCTAssertTrue(guide.contains("not a verified identity"))
         XCTAssertTrue(guide.contains("Unassigned speaker"))
         XCTAssertFalse(guide.contains("`me` — the person running quill"))

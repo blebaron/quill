@@ -10,9 +10,36 @@ struct Quill: ParsableCommand {
         commandName: "quill",
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
         version: releaseVersion,
-        subcommands: [Run.self, Doctor.self, Install.self, Rediarize.self, Retranscribe.self],
+        subcommands: [Run.self, Doctor.self, Install.self, Rediarize.self, Retranscribe.self, Remove.self, Disposition.self],
         defaultSubcommand: Run.self
     )
+}
+
+struct DispositionTarget: ParsableArguments {
+    @Argument(help: "Exact recording directory name, not a path.") var sessionID: String
+    @Option(help: "Override the configured recordings root.") var out: String?
+
+    func report(remove: Bool) throws {
+        let result = SessionDisposition.run(root: Config.resolveRoot(cliOverride: out), id: sessionID, remove: remove)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        print(String(decoding: try encoder.encode(result), as: UTF8.self))
+        if !["removed", "already_removed"].contains(result.outcome) { throw ExitCode.failure }
+    }
+}
+
+struct Remove: ParsableCommand {
+    @OptionGroup var target: DispositionTarget
+    @Flag(help: "Confirm removal of this specific recording.") var confirm = false
+    func run() throws {
+        guard confirm else { throw ValidationError("removal requires --confirm") }
+        try target.report(remove: true)
+    }
+}
+
+struct Disposition: ParsableCommand {
+    @OptionGroup var target: DispositionTarget
+    func run() throws { try target.report(remove: false) }
 }
 
 struct Run: ParsableCommand {

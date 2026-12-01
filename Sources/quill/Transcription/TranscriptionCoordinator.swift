@@ -92,6 +92,8 @@ actor TranscriptionCoordinator {
     /// `files` entries reference them by exact name) so the normal scan
     /// below treats them like any other session.
     private static func repackageFlatDrops(root: URL) {
+        guard let allocation = try? SessionLock(root, wait: true) else { return }
+        defer { withExtendedLifetime(allocation) {} }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil
@@ -100,9 +102,10 @@ actor TranscriptionCoordinator {
         let metaSuffix = "__meta.json"
         for metaFile in entries where metaFile.lastPathComponent.hasSuffix(metaSuffix) {
             let name = String(metaFile.lastPathComponent.dropLast(metaSuffix.count))
-            guard !name.isEmpty else { continue }
+            guard SessionDisposition.valid(name) else { continue }
 
             let sessionDir = root.appendingPathComponent(name, isDirectory: true)
+            guard (try? SessionDisposition.reserved(sessionDir)) == false else { continue }
             guard !fm.fileExists(atPath: sessionDir.path) else { continue }
 
             let siblings = entries.filter {
@@ -136,6 +139,8 @@ actor TranscriptionCoordinator {
             let dir = queue.removeFirst()
             inFlight = dir
             publish(.transcribing(session: dir.lastPathComponent, queued: queue.count))
+            guard let lock = try? SessionDisposition.writer(dir) else { inFlight = nil; continue }
+            defer { withExtendedLifetime(lock) {} }
             do {
                 try await transcribe(dir)
                 notifyUser(title: "quill — transcript ready", body: dir.lastPathComponent)
@@ -167,6 +172,12 @@ actor TranscriptionCoordinator {
     /// regardless of `diarization.enabled` in config — an explicit request
     /// like this overrides that default.
     func reprocess(_ dir: URL, speakerCountOverrides: [String: Int]) async throws {
+        let lock = try SessionDisposition.writer(dir)
+        defer { withExtendedLifetime(lock) {} }
+        try await reprocessLocked(dir, speakerCountOverrides: speakerCountOverrides)
+    }
+
+    private func reprocessLocked(_ dir: URL, speakerCountOverrides: [String: Int]) async throws {
         do {
             try await transcribe(dir, speakerCountOverrides: speakerCountOverrides, requireAllTracks: true)
         } catch {
@@ -184,9 +195,11 @@ actor TranscriptionCoordinator {
     /// fully automatically (or not at all, per config) rather than being
     /// pinned to a known headcount.
     func retranscribe(_ dir: URL) async throws {
+        let lock = try SessionDisposition.writer(dir)
+        defer { withExtendedLifetime(lock) {} }
         log(dir, "manual retranscribe requested")
         do {
-            try await reprocess(dir, speakerCountOverrides: [:])
+            try await reprocessLocked(dir, speakerCountOverrides: [:])
             log(dir, "manual retranscribe succeeded")
         } catch {
             log(dir, "manual retranscribe failed: \(error)")
