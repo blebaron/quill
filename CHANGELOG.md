@@ -3,6 +3,13 @@
 Version sections describe source changes. Publication status and dates live on
 [GitHub Releases](https://github.com/blebaron/quill/releases).
 
+## 0.3.0
+
+- Opt-in age-based expiry for new recordings. `quill expiry` previews deadlines and looks up age-removal receipts. Expiry is off by default; when enabled, the default window is 14 elapsed days from capture end.
+- The feather dropdown shows the running recorder's version.
+- The menu bar shows transcription activity or failure beside the feather, independently of whether a recording is running.
+- See the [expiry, upgrade and rollback notes](docs/releases/v0.3.0.md).
+
 ## 0.2.0
 
 - `quill remove <session-id> --confirm` removes the managed files of one completed, transcribed recording. Busy or held recordings are blocked; unrelated files stay in place.

@@ -4,7 +4,7 @@ import Foundation
 
 @main
 struct Quill: ParsableCommand {
-    static let releaseVersion = "0.2.0"
+    static let releaseVersion = "0.3.0"
 
     static let configuration = CommandConfiguration(
         commandName: "quill",
@@ -284,7 +284,8 @@ final class AppController {
 
     init(root: URL) {
         self.root = root
-        expiryTimer.setEventHandler { Expiry.sweep(root) }
+        // The timer runs on its own queue; its handler must not inherit MainActor.
+        expiryTimer.setEventHandler { @Sendable in Expiry.sweep(root) }
         expiryTimer.schedule(deadline: .now(), repeating: .seconds(3600))
         expiryTimer.resume()
         menuBar.onToggle = { [weak self] in self?.toggle() }
