@@ -23,6 +23,10 @@ final class MenuBarController {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
+        let versionLabel = NSMenuItem(title: "Quill \(Quill.releaseVersion)", action: nil, keyEquivalent: "")
+        versionLabel.isEnabled = false
+        menu.addItem(versionLabel)
+
         stateLabel = NSMenuItem(title: "idle", action: nil, keyEquivalent: "")
         stateLabel.isEnabled = false
         menu.addItem(stateLabel)
