@@ -144,4 +144,9 @@ and recognized Quill publication staging files. Other files stay in place.
 Keep the root's `.quill-dispositions` directory: it reserves IDs and supports
 retries after interruption. Upgrade the recording daemon and manual CLI together
 before use; older writers do not participate in locking or ID reservation.
-No expiry schedule is enabled.
+
+## Recording expiry
+
+Expiry is off by default. In `~/.config/quill/config.json`, `"expiry": {"enabled": true, "days": 14}` enrolls new local recordings when capture stops. The window is measured in elapsed 24-hour days; omitting `days` selects 14. Valid windows are 1–3650 days. Existing and imported sessions are not enrolled. Changing the window affects future captures only. Disabling expiry pauses removal; re-enabling resumes the original clocks.
+
+`quill expiry` previews current sessions as JSON lines; `quill expiry <session-id>` also works after removal. Both accept `--out <root>`. `expiresAt` means **Expires at** (UTC): removal can occur on the first enabled sweep at or after that time. The recorder sweeps at startup and hourly. Busy or held sessions wait for a later sweep. Review and transcription are not prerequisites. Only a terminal disposition with `reason: age` confirms expiry. Keep `.quill-expiry` alongside `.quill-dispositions` in the recordings root.

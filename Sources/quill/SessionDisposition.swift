@@ -24,6 +24,7 @@ enum SessionDisposition {
         let outcome: String
         let reason: String
         let time: Date
+        var expiresAt: Date?
     }
     private struct Identity: Codable, Equatable {
         let device: Int32
@@ -39,6 +40,24 @@ enum SessionDisposition {
         let directory: Identity
         let files: [String: Identity]
         var finished: Date?
+        var cause: String?
+    }
+    private struct Enrollment: Codable {
+        let version: Int
+        let directory: Identity
+        let expiresAt: Date
+    }
+    private static func enrollmentURL(_ dir: URL) throws -> URL {
+        let state = dir.deletingLastPathComponent().appendingPathComponent(".quill-expiry")
+        if let s = try info(state), type(s) != S_IFDIR { throw DispositionError.unsafe }
+        return state.appendingPathComponent(dir.lastPathComponent)
+    }
+    static func enroll(_ dir: URL, expiresAt: Date) throws {
+        let url = try enrollmentURL(dir)
+        guard let s = try info(dir), type(s) == S_IFDIR else { throw DispositionError.unsafe }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let enrollment = Enrollment(version: 1, directory: Identity(s), expiresAt: expiresAt)
+        try JSONEncoder().encode(enrollment).write(to: url, options: .atomic)
     }
     static func valid(_ name: String) -> Bool {
         !name.isEmpty && !name.hasPrefix(".") && name.utf8.count <= 240 &&
@@ -64,9 +83,11 @@ enum SessionDisposition {
         return lock
     }
 
-    static func run(root: URL, id: String, remove: Bool, afterUnlink: () throws -> Void = {}) -> Result {
+    static func run(root: URL, id: String, remove: Bool, expiry: Bool = false, now: Date = Date(),
+                    afterUnlink: () throws -> Void = {}, enabled: () -> Bool = { Config.expiryDays() != nil }) -> Result {
+        var expiresAt: Date?
         func result(_ outcome: String, _ reason: String, _ time: Date = Date()) -> Result {
-            Result(sessionID: id, outcome: outcome, reason: reason, time: time)
+            Result(sessionID: id, outcome: outcome, reason: reason, time: time, expiresAt: expiresAt)
         }
         guard valid(id) else { return result("blocked", "invalid_id") }
         do {
@@ -80,22 +101,37 @@ enum SessionDisposition {
                 journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: receipt))
             }
             if let finished = journal?.finished {
-                return result(remove ? "already_removed" : "removed", "explicit", finished)
+                if let entry = try info(dir), journal?.directory != Identity(entry) {
+                    return result("unknown", "directory_changed")
+                }
+                return result(remove ? "already_removed" : "removed", journal?.cause ?? "explicit", finished)
             }
             let entry = try info(dir)
-            if !remove { return result(journal != nil ? "failed" : "unknown", journal != nil ? "incomplete" : "no_receipt") }
+            if !remove && (!expiry || journal != nil) { return result(journal != nil ? "failed" : "unknown", journal != nil ? "incomplete" : "no_receipt") }
             guard let entry else { return result(journal == nil ? "unknown" : "failed", "missing_directory") }
             guard type(entry) == S_IFDIR else { throw DispositionError.unsafe }
             let lock = try SessionLock(dir)
             defer { withExtendedLifetime(lock) {} }
+            if expiry {
+                let url = try enrollmentURL(dir)
+                guard let s = try info(url) else { return result("excluded", "not_enrolled") }
+                guard type(s) == S_IFREG else { throw DispositionError.unsafe }
+                let enrollment = try JSONDecoder().decode(Enrollment.self, from: Data(contentsOf: url))
+                guard enrollment.version == 1, enrollment.directory == Identity(entry) else { return result("excluded", "enrollment_mismatch") }
+                expiresAt = enrollment.expiresAt
+                if let journal, journal.cause != "age" { return result("blocked", "explicit_removal_incomplete") }
+                guard enabled() else { return result("paused", "disabled") }
+            }
             guard try info(dir.appendingPathComponent(".quill-hold")) == nil else { return result("blocked", "held") }
+            if let expiresAt, now < expiresAt { return result("pending", "before_expiry") }
             if journal == nil {
-                for name in ["meta.json", "transcript.json"] {
+                for name in expiry ? ["meta.json"] : ["meta.json", "transcript.json"] {
                     guard let s = try info(dir.appendingPathComponent(name)) else { return result("blocked", "not_completed") }
                     guard type(s) == S_IFREG else { throw DispositionError.unsafe }
                 }
                 let files = try inventory(dir)
-                let initial = Journal(directory: Identity(entry), files: files)
+                if !remove { return result("eligible", "age") }
+                let initial = Journal(directory: Identity(entry), files: files, cause: expiry ? "age" : "explicit")
                 try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try JSONEncoder().encode(initial).write(to: receipt, options: .atomic)
                 journal = initial
@@ -132,11 +168,11 @@ enum SessionDisposition {
             }
             for name in record.files.keys where try info(dir.appendingPathComponent(name)) != nil { throw DispositionError.filesystem }
             let now = Date()
-            let completed = Journal(directory: record.directory, files: [:], finished: now)
+            let completed = Journal(directory: record.directory, files: [:], finished: now, cause: record.cause)
             try JSONEncoder().encode(completed).write(to: receipt, options: .atomic)
             // Directory cleanup is optional; unrelated contents always survive.
             _ = rmdir(dir.path)
-            return result("removed", "explicit", now)
+            return result("removed", record.cause ?? "explicit", now)
         } catch DispositionError.busy { return result("blocked", "busy") }
         catch DispositionError.unsafe { return result("blocked", "unsafe_target") }
         catch { return result("failed", "filesystem_or_format_error") }

@@ -10,7 +10,7 @@ struct Quill: ParsableCommand {
         commandName: "quill",
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
         version: releaseVersion,
-        subcommands: [Run.self, Doctor.self, Install.self, Rediarize.self, Retranscribe.self, Remove.self, Disposition.self],
+        subcommands: [Run.self, Doctor.self, Install.self, Rediarize.self, Retranscribe.self, Remove.self, Disposition.self, Expiry.self],
         defaultSubcommand: Run.self
     )
 }
@@ -40,6 +40,43 @@ struct Remove: ParsableCommand {
 struct Disposition: ParsableCommand {
     @OptionGroup var target: DispositionTarget
     func run() throws { try target.report(remove: false) }
+}
+
+struct Expiry: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Preview recording expiry or look up a known session. Times are UTC.")
+    @Argument(help: "Exact session ID; omit to preview current sessions.") var sessionID: String?
+    @Option(help: "Override the configured recordings root.") var out: String?
+
+    static func sessions(_ root: URL) throws -> [String] {
+        let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
+        return try entries.filter {
+            let values = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            return values.isDirectory == true && values.isSymbolicLink != true
+        }.map(\.lastPathComponent).sorted()
+    }
+
+    func run() throws {
+        let root = Config.resolveRoot(cliOverride: out)
+        let ids = try sessionID.map { [$0] } ?? Self.sessions(root)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        for id in ids {
+            let result = SessionDisposition.run(root: root, id: id, remove: false, expiry: true)
+            print(String(decoding: try encoder.encode(result), as: UTF8.self))
+        }
+    }
+
+    static func sweep(_ root: URL) {
+        guard Config.expiryDays() != nil else { return }
+        do {
+            for id in try sessions(root) {
+                let result = SessionDisposition.run(root: root, id: id, remove: true, expiry: true)
+                if result.outcome == "failed" || result.reason == "unsafe_target" {
+                    FileHandle.standardError.write(Data("expiry \(id): \(result.reason)\n".utf8))
+                }
+            }
+        } catch { FileHandle.standardError.write(Data("expiry scan failed: \(error)\n".utf8)) }
+    }
 }
 
 struct Run: ParsableCommand {
@@ -234,6 +271,7 @@ final class AppController {
     private var session: RecordingSession?
     private var ticker: Timer?
     private var watchTimer: Timer?
+    private let expiryTimer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "quill.expiry", qos: .utility))
     private var reminderIntervalSeconds: TimeInterval = 0
     private var nextReminderAt: TimeInterval = 0
 
@@ -246,6 +284,9 @@ final class AppController {
 
     init(root: URL) {
         self.root = root
+        expiryTimer.setEventHandler { Expiry.sweep(root) }
+        expiryTimer.schedule(deadline: .now(), repeating: .seconds(3600))
+        expiryTimer.resume()
         menuBar.onToggle = { [weak self] in self?.toggle() }
         menuBar.onOpenFolder = { [weak self] in self?.openFolder() }
         menuBar.onQuit = { [weak self] in self?.shutdown() }
@@ -267,6 +308,7 @@ final class AppController {
 
     /// Stop any live session cleanly (finalizing files) and exit.
     func shutdown() {
+        expiryTimer.cancel()
         watchTimer?.invalidate()
         watchTimer = nil
         stopSession()

@@ -16,6 +16,18 @@ import Foundation
 /// directory as its argument — after the transcript is written, or right
 /// after recording when transcription is disabled.
 enum Config {
+    /// Decode strictly: malformed or absent settings never authorize a sweep.
+    static func expiryDays() -> Int? {
+        struct Settings: Decodable {
+            struct Expiry: Decodable { let enabled: Bool; let days: Int? }
+            let expiry: Expiry
+        }
+        guard let data = try? Data(contentsOf: path),
+              let settings = try? JSONDecoder().decode(Settings.self, from: data),
+              settings.expiry.enabled else { return nil }
+        let days = settings.expiry.days ?? 14
+        return (1...3_650).contains(days) ? days : nil
+    }
     static let path = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/quill/config.json")
 

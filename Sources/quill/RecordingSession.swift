@@ -78,7 +78,14 @@ final class RecordingSession {
             withJSONObject: meta,
             options: [.prettyPrinted, .sortedKeys]
         ) {
-            try? data.write(to: dir.appendingPathComponent("meta.json"))
+            do {
+                try data.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
+                if let days = Config.expiryDays() {
+                    try SessionDisposition.enroll(dir, expiresAt: ended.addingTimeInterval(Double(days) * 86_400))
+                }
+            } catch {
+                FileHandle.standardError.write(Data("could not finalize recording metadata: \(error)\n".utf8))
+            }
         }
     }
 }

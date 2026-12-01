@@ -55,4 +55,35 @@ final class SessionDispositionTests: XCTestCase {
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), ["notes.md"])
         XCTAssertEqual(SessionDisposition.run(root: root, id: "missing", remove: true).outcome, "unknown")
     }
+
+    func testExpiryOfUntranscribedCaptureAcrossInterruption() throws {
+        let (root, dir) = try fixture()
+        let id = dir.lastPathComponent
+        let expiry = Date()
+        func check(_ remove: Bool, at time: Date, enabled: Bool = true) -> SessionDisposition.Result {
+            SessionDisposition.run(root: root, id: id, remove: remove, expiry: true, now: time, enabled: { enabled })
+        }
+        XCTAssertEqual(check(true, at: expiry).reason, "not_enrolled")
+        try fm.removeItem(at: dir.appendingPathComponent("transcript.json"))
+        try SessionDisposition.enroll(dir, expiresAt: expiry)
+        XCTAssertEqual(check(true, at: expiry, enabled: false).reason, "disabled")
+        XCTAssertEqual(check(true, at: expiry.addingTimeInterval(-1)).outcome, "pending")
+        XCTAssertEqual(check(false, at: expiry).outcome, "eligible")
+        XCTAssertFalse(try SessionDisposition.reserved(dir))
+        try withExtendedLifetime(SessionDisposition.writer(dir)) { XCTAssertEqual(check(true, at: expiry).reason, "busy") }
+        let hold = dir.appendingPathComponent(".quill-hold")
+        try Data().write(to: hold)
+        XCTAssertEqual(check(true, at: expiry).reason, "held")
+        try fm.removeItem(at: hold)
+        let draft = dir.appendingPathComponent("draft.md")
+        try Data("keep".utf8).write(to: draft)
+        let partial = SessionDisposition.run(root: root, id: id, remove: true, expiry: true, now: expiry,
+            afterUnlink: { throw CocoaError(.fileWriteUnknown) }, enabled: { true })
+        XCTAssertEqual(partial.outcome, "failed")
+        XCTAssertEqual(check(false, at: expiry).reason, "incomplete")
+        XCTAssertEqual(check(true, at: expiry).outcome, "removed")
+        XCTAssertEqual(check(true, at: expiry).outcome, "already_removed")
+        XCTAssertEqual(SessionDisposition.run(root: root, id: id, remove: false).reason, "age")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), ["draft.md"])
+    }
 }

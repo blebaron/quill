@@ -37,7 +37,7 @@ enum RecordingsAgentsDoc {
         return Int(digits.trimmingCharacters(in: .whitespaces))
     }
 
-    private static let version = 7
+    private static let version = 8
     private static let versionPrefix = "<!-- quill:agents-doc-version:"
     private static let versionSuffix = "-->"
 
@@ -59,6 +59,9 @@ enum RecordingsAgentsDoc {
         without reading a transcript. Only after explicit authorization for that
         recording, use `quill remove <session-id> --confirm`. Approval of notes
         does not authorize removal. A missing source without a receipt is unknown.
+        `quill expiry <session-id>` reports `expiresAt` (Expires at, UTC) for
+        enrolled recordings. Review does not pause expiry. Only a `removed`
+        receipt with `reason: age` confirms the source expired.
 
         Human-readable, chronological. Each line is:
 
