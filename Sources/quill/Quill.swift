@@ -4,7 +4,7 @@ import Foundation
 
 @main
 struct Quill: ParsableCommand {
-    static let releaseVersion = "0.1.0"
+    static let releaseVersion = "0.2.0"
 
     static let configuration = CommandConfiguration(
         commandName: "quill",

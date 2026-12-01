@@ -3,6 +3,12 @@
 Version sections describe source changes. Publication status and dates live on
 [GitHub Releases](https://github.com/blebaron/quill/releases).
 
+## 0.2.0
+
+- `quill remove <session-id> --confirm` removes the managed files of one completed, transcribed recording. Busy or held recordings are blocked; unrelated files stay in place.
+- `quill disposition <session-id>` reports the removal receipt without reading a transcript. Quill reserves removed IDs so retrying cannot remove a later recording.
+- Restart the recorder when upgrading the CLI. See the [upgrade and rollback notes](docs/releases/v0.2.0.md). This version adds no automatic expiry.
+
 ## 0.1.0
 
 ### Changed
